@@ -1,0 +1,97 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scala-springboot-demo
+  namespace: default
+  labels:
+    app: scala-springboot-demo
+    app.kubernetes.io/name: scala-springboot-demo
+    app.kubernetes.io/component: order-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: scala-springboot-demo
+  template:
+    metadata:
+      labels:
+        app: scala-springboot-demo
+        app.kubernetes.io/name: scala-springboot-demo
+      annotations:
+        splunk.com/sourcetype: "kube:container:scala-springboot-demo"
+    spec:
+      containers:
+        - name: scala-springboot-demo
+          image: scala-springboot-demo:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+
+          env:
+            # Node IP — routes OTLP to the DaemonSet OTel agent on the same node
+            - name: K8S_NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+
+            # OTel Java Agent configuration (zero-code auto-instrumentation)
+            # The agent instruments Spring MVC, JDBC, Hibernate, HTTP clients automatically
+            - name: OTEL_SERVICE_NAME
+              value: "scala-springboot-demo"
+
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://$(K8S_NODE_IP):4317"
+
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: "grpc"
+
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "deployment.environment=dev,service.namespace=default,service.version=0.1.0"
+
+            - name: OTEL_PROPAGATORS
+              value: "tracecontext,baggage,b3multi"
+
+            # Disable logs export (collector has no logs pipeline)
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scala-springboot-demo
+  namespace: default
+  labels:
+    app: scala-springboot-demo
+spec:
+  type: ClusterIP
+  selector:
+    app: scala-springboot-demo
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

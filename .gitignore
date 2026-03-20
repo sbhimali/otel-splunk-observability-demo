@@ -1,0 +1,33 @@
+# Build output
+target/
+*.jar
+*.class
+
+# sbt
+.bsp/
+.metals/
+.idea/
+*.iml
+project/target/
+project/project/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Docker
+.dockerignore
+
+# Secrets — never commit these
+*.env
+*.token
+secrets/
+
+# PDF generation script outputs are committed, but keep these out
+# (uncomment if you don't want PDFs in git)
+# *.pdf

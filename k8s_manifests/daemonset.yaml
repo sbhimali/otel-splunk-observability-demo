@@ -1,0 +1,171 @@
+---
+# DaemonSet — runs the OTel agent on every node
+# Receives OTLP from app pods + scrapes host/kubelet metrics
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-contrib-collector-agent
+  namespace: default
+  labels:
+    app.kubernetes.io/name: otel-collector
+    app: otel-collector
+    component: otel-collector-agent
+spec:
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: otel-collector
+      release: default
+  template:
+    metadata:
+      labels:
+        app: otel-collector
+        component: otel-collector-agent
+        release: default
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      serviceAccountName: otel-contrib-collector
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/master
+          operator: Exists
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      containers:
+        - name: otel-collector
+          command:
+            - /otelcol-contrib
+            - --config=/conf/relay.yaml
+          image: otel/opentelemetry-collector-contrib
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: jaeger-grpc
+              containerPort: 14250
+              hostPort: 14250
+              protocol: TCP
+            - name: jaeger-thrift
+              containerPort: 14268
+              hostPort: 14268
+              protocol: TCP
+            - name: otlp
+              containerPort: 4317
+              hostPort: 4317
+              protocol: TCP
+            - name: otlp-http
+              containerPort: 4318
+              hostPort: 4318
+              protocol: TCP
+            - name: zipkin
+              containerPort: 9411
+              hostPort: 9411
+              protocol: TCP
+          env:
+            - name: SPLUNK_MEMORY_TOTAL_MIB
+              value: "500"
+            - name: K8S_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: K8S_NODE_IP
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: status.hostIP
+            - name: K8S_POD_IP
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: status.podIP
+            - name: K8S_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: K8S_POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: K8S_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: SPLUNK_API_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: otel-contrib-configmap
+                  key: splunk_api_url
+            - name: SPLUNK_INGEST_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: otel-contrib-configmap
+                  key: splunk_ingest_url
+            - name: DEPLOYMENT_ENVIRONMENT
+              valueFrom:
+                configMapKeyRef:
+                  name: otel-contrib-configmap
+                  key: deployment_environment
+            - name: K8S_CLUSTER_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: otel-contrib-configmap
+                  key: k8s_cluster_name
+            - name: SPLUNK_OBSERVABILITY_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: otel-contrib-collector
+                  key: splunk_observability_access_token
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 13133
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 13133
+          resources:
+            limits:
+              cpu: 200m
+              memory: 500Mi
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - mountPath: /conf
+              name: otel-contrib-configmap
+            - mountPath: /hostfs/dev
+              name: host-dev
+              readOnly: true
+            - mountPath: /hostfs/etc
+              name: host-etc
+              readOnly: true
+            - mountPath: /hostfs/proc
+              name: host-proc
+              readOnly: true
+            - mountPath: /hostfs/sys
+              name: host-sys
+              readOnly: true
+      terminationGracePeriodSeconds: 600
+      volumes:
+        - name: host-dev
+          hostPath:
+            path: /dev
+        - name: host-etc
+          hostPath:
+            path: /etc
+        - name: host-proc
+          hostPath:
+            path: /proc
+        - name: host-sys
+          hostPath:
+            path: /sys
+        - name: otel-contrib-configmap
+          configMap:
+            name: otel-contrib-collector-otel-agent
+            items:
+              - key: relay
+                path: relay.yaml
